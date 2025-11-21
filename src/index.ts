@@ -1,5 +1,6 @@
 import ffmpeg from 'fluent-ffmpeg';
-import { Readable } from 'stream';
+import { tmpdir } from 'os';
+import { randomUUID } from 'crypto';
 
 const API_PATH = Bun.env.API_PATH || "/convert";
 const SIZE_LIMIT_BYTES = Number(Bun.env.SIZE_LIMIT_BYTES || 50 * 1024 * 1024);
@@ -21,11 +22,18 @@ async function handleConvert(req: Request): Promise<Response> {
             return new Response(`File too large (max ${SIZE_LIMIT_BYTES / 1024 / 1024}MB)`, { status: 413 });
         }
 
-        const output = ffmpeg(Readable.from(file.stream()))
+        const id = randomUUID();
+        const inputPath = `${tmpdir()}/input-${id}.mp4`;
+        await Bun.write(inputPath, file);
+
+        const output = ffmpeg(inputPath)
             .noVideo()
             .audioCodec('libmp3lame')
             .audioBitrate(128)
             .format('mp3')
+            .on('end', async () => {
+                await Bun.file(inputPath).delete();
+            })
             .on('error', (err) => {
                 console.error('FFmpeg Error:', err);
             })
